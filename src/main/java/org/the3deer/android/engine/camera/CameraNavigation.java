@@ -58,7 +58,7 @@ final class CameraNavigation {
         float[] right=unit(cross(forward,c.getUp()));
         if (right == null) return false;
         float[] up=cross(right,forward);
-        for(int i=0;i<3;i++) c.getUp()[i]=(float)(up[i]*Math.cos(angle)-right[i]*Math.sin(angle));
+        for(int i=0;i<3;i++) c.getUp()[i]=(float)(up[i]*Math.cos(angle)+right[i]*Math.sin(angle));
         c.refresh();
         return true;
     }
