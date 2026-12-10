@@ -33,10 +33,13 @@ public class TouchController implements EventListener {
     private double lastRotateAngle;
     
     private boolean isTapCandidate;
+    private boolean multiTouch;
+    private float gestureStartX, gestureStartY, gestureStartDistance;
+    private double gestureStartAngle;
     private static final float TAP_THRESHOLD = 20f; 
 
     // Sticky gesture state
-    private enum Gesture { NONE, ZOOM, PAN, ROTATE }
+    private enum Gesture { NONE, ACTIVE }
     private Gesture activeGesture = Gesture.NONE;
 
     public TouchController() {
@@ -76,11 +79,14 @@ public class TouchController implements EventListener {
                 startX = lastX1 = event.getX(0);
                 startY = lastY1 = event.getY(0);
                 isTapCandidate = true;
+                multiTouch = false;
                 activeGesture = Gesture.NONE;
                 break;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 isTapCandidate = false;
+                multiTouch = true;
+                activeGesture = Gesture.NONE;
                 if (secondaryId == -1) {
                     secondaryId = event.getPointerId(index);
                     lastX2 = event.getX(index);
@@ -92,6 +98,10 @@ public class TouchController implements EventListener {
                         lastY1 = event.getY(pIdx);
                         lastPinchDist = calculateDistance(lastX1, lastY1, lastX2, lastY2);
                         lastRotateAngle = calculateAngle(lastX1, lastY1, lastX2, lastY2);
+                        gestureStartX = (lastX1 + lastX2) / 2f;
+                        gestureStartY = (lastY1 + lastY2) / 2f;
+                        gestureStartDistance = lastPinchDist;
+                        gestureStartAngle = lastRotateAngle;
                     }
                 }
                 break;
@@ -112,33 +122,38 @@ public class TouchController implements EventListener {
                     }
 
                     if (sIdx == -1) {
-                        fireEvent(new TouchEvent(this, TouchEvent.MOVE, width, height, lastX1, lastY1, x1, y1, dx1, dy1, 0, 0f));
+                        if (!multiTouch) fireEvent(new TouchEvent(this, TouchEvent.MOVE, width, height, lastX1, lastY1, x1, y1, dx1, dy1, 0, 0f));
                     } else {
                         float x2 = event.getX(sIdx);
                         float y2 = event.getY(sIdx);
                         float dx2 = x2 - lastX2;
                         float dy2 = y2 - lastY2;
 
-                        // Calculate gesture dominance
+                        // Decompose two-finger motion into centroid translation, scale and roll.
                         float currentDist = calculateDistance(x1, y1, x2, y2);
-                        float distDelta = Math.abs(currentDist - lastPinchDist);
-                        float moveX = Math.abs(dx1 + dx2) / 2f;
-                        float moveY = Math.abs(dy1 + dy2) / 2f;
-                        float totalMove = moveX + moveY;
-
-                        // Decide gesture mode if not already locked
-                        if (activeGesture == Gesture.NONE) {
-                            if (distDelta > totalMove && distDelta > 5f) activeGesture = Gesture.ZOOM;
-                            else if (totalMove > distDelta && totalMove > 5f) activeGesture = Gesture.PAN;
+                        double currentAngle = calculateAngle(x1, y1, x2, y2);
+                        float cx = (x1 + x2) / 2f, cy = (y1 + y2) / 2f;
+                        float slop = Math.max(3f, Math.min(width, height) * 0.004f);
+                        if (activeGesture == Gesture.NONE &&
+                                (Math.hypot(cx - gestureStartX, cy - gestureStartY) > slop ||
+                                 Math.abs(currentDist - gestureStartDistance) > slop ||
+                                 (currentDist > slop * 3 && Math.abs(GestureMath.angleDelta(gestureStartAngle, currentAngle)) * currentDist / 2 > slop))) {
+                            activeGesture = Gesture.ACTIVE;
                         }
-
-                        // Execute locked gesture
-                        if (activeGesture == Gesture.ZOOM) {
-                            fireEvent(new TouchEvent(this, TouchEvent.PINCH, width, height, x1, y1, x2, y2, dx1, dy1, currentDist - lastPinchDist, 0f));
-                            lastPinchDist = currentDist;
-                        } else if (activeGesture == Gesture.PAN) {
-                            fireEvent(new TouchEvent(this, TouchEvent.SPREAD, width, height, x1, y1, x2, y2, (dx1+dx2)/2f, (dy1+dy2)/2f, 0, 0f));
+                        if (activeGesture == Gesture.ACTIVE) {
+                            float panX = (dx1 + dx2) / 2f, panY = (dy1 + dy2) / 2f;
+                            float pinch = currentDist - lastPinchDist;
+                            float twist = currentDist > slop * 3 && lastPinchDist > slop * 3
+                                    ? (float) GestureMath.angleDelta(lastRotateAngle, currentAngle) : 0f;
+                            if (panX != 0 || panY != 0)
+                                fireEvent(new TouchEvent(this, TouchEvent.SPREAD, width, height, x1, y1, x2, y2, panX, panY, 0, 0f));
+                            if (pinch != 0)
+                                fireEvent(new TouchEvent(this, TouchEvent.PINCH, width, height, x1, y1, x2, y2, 0, 0, pinch, 0f));
+                            if (twist != 0)
+                                fireEvent(new TouchEvent(this, TouchEvent.ROTATE, width, height, x1, y1, x2, y2, 0, 0, 0, -twist));
                         }
+                        lastPinchDist = currentDist;
+                        lastRotateAngle = currentAngle;
 
                         lastX2 = x2;
                         lastY2 = y2;
@@ -169,6 +184,7 @@ public class TouchController implements EventListener {
                     fireEvent(new TouchEvent(this, TouchEvent.CLICK, width, height, event.getX(), event.getY()));
                 }
             case MotionEvent.ACTION_CANCEL:
+                fireEvent(new TouchEvent(this, TouchEvent.Action.UP, width, height, event.getX(), event.getY()));
                 primaryId = -1;
                 secondaryId = -1;
                 isTapCandidate = false;
@@ -185,6 +201,6 @@ public class TouchController implements EventListener {
     }
 
     private double calculateAngle(float x1, float y1, float x2, float y2) {
-        return Math.toDegrees(Math.atan2(y2 - y1, x2 - x1));
+        return Math.atan2(y2 - y1, x2 - x1);
     }
 }

@@ -114,7 +114,7 @@ public class IsometricCameraHandler implements Camera.Controller {
 
     @Override
     public void setTarget(float[] target) {
-        this.target = target;
+        this.target = target.clone();
         updateCameraImmediate();
         if (eventManager != null) {
             eventManager.propagate(new CameraEvent(this, camera, CameraEvent.Code.CAMERA_UPDATED));
@@ -125,7 +125,7 @@ public class IsometricCameraHandler implements Camera.Controller {
     public boolean onEvent(EventObject event) {
         if (event instanceof CameraEvent) {
             final CameraEvent cameraEvent = (CameraEvent) event;
-            if (cameraEvent.getCode() == CameraEvent.Code.CAMERA_UPDATED && cameraEvent.getSource() != this) {
+            if (cameraEvent.getCode() == CameraEvent.Code.CAMERA_UPDATED && cameraEvent.getSource() != this && cameraEvent.getCamera() == camera) {
                 // External update (e.g. framing). Synchronize internal state.
                 syncFromCamera();
             }
@@ -142,6 +142,12 @@ public class IsometricCameraHandler implements Camera.Controller {
                 return true;
             case PINCH:
                 zoom(touchEvent.getZoom());
+                return true;
+            case SPREAD:
+                pan(touchEvent.getdX(), touchEvent.getdY());
+                return true;
+            case ROTATE:
+                rotate(touchEvent.getAngle());
                 return true;
             case UP:
                 accumX = 0;
@@ -192,44 +198,42 @@ public class IsometricCameraHandler implements Camera.Controller {
 
     @Override
     public void zoom(float direction) {
-        final float sensitivity = 0.01f;
-        float factor = 1.0f - direction * sensitivity;
-        if (factor > 0) {
-            distance *= factor;
-            if (projection instanceof OrthographicProjection) {
-                OrthographicProjection ortho = (OrthographicProjection) projection;
-                ortho.setXmag(ortho.getXmag() * factor);
-                ortho.setYmag(ortho.getYmag() * factor);
-            }
-            updateCameraImmediate();
-            if (eventManager != null) {
-                eventManager.propagate(new CameraEvent(this, camera, CameraEvent.Code.CAMERA_UPDATED));
-            }
-        }
+        if (!(camera.getProjection() instanceof OrthographicProjection)) return;
+        OrthographicProjection ortho = (OrthographicProjection) camera.getProjection();
+        float factor = (float) Math.exp(-4.0 * direction / Math.max(1, screen.getHeight()));
+        float x = ortho.getXmag() * factor, y = ortho.getYmag() * factor;
+        if (!Float.isFinite(x) || !Float.isFinite(y) || x < 1e-6f || y < 1e-6f || x > 1e12f || y > 1e12f) return;
+        ortho.setXmag(x);
+        ortho.setYmag(y);
+        // Orthographic zoom changes magnification only, preserving pan and roll.
+        notifyCamera();
+    }
+
+    @Override
+    public void pan(float dX, float dY) {
+        if (!CameraNavigation.pan(camera, screen, dX, dY)) return;
+        syncFromCamera();
+        notifyCamera();
+    }
+
+    @Override
+    public void rotate(float angle) {
+        if (!CameraNavigation.roll(camera, angle)) return;
+        notifyCamera();
+    }
+
+    private void notifyCamera() {
+        camera.refresh();
+        if (eventManager != null)
+            eventManager.propagate(new CameraEvent(this, camera, CameraEvent.Code.CAMERA_UPDATED));
     }
 
     private void animateTo(int newIndex) {
         if (posIndex == newIndex) return;
         posIndex = newIndex;
-
-        float[] base = BASE_POSITIONS[posIndex];
-        float xp = target[0] + base[0] * distance;
-        float yp = target[1] + base[1] * distance;
-        float zp = target[2] + base[2] * distance;
-
-        float upY = (posIndex < 4) ? 1.0f : -1.0f; 
-
-        Object[] args = new Object[]{"moveTo",
-                camera.getxPos(), camera.getyPos(), camera.getzPos(),
-                camera.getxUp(), camera.getyUp(), camera.getzUp(),
-                xp, yp, zp,
-                0f, upY, 0f, // Up vector
-                camera.getxView(), camera.getyView(), camera.getzView(),
-                target[0], target[1], target[2]};
-
-        if (animationController != null) {
-            animationController.add(new CameraAnimation(camera, args, eventManager));
-        }
+        // Apply discrete view changes immediately so queued animations cannot overwrite a pan.
+        updateCameraImmediate();
+        notifyCamera();
     }
 
     private void updateCameraImmediate() {

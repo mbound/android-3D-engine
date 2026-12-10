@@ -73,7 +73,7 @@ public class ArcBallCameraHandler implements Camera.Controller {
 
     @Override
     public void setTarget(float[] target) {
-        this.target = target;
+        this.target = target.clone();
         if (eventManager != null) {
             eventManager.propagate(new CameraEvent(this, camera, CameraEvent.Code.CAMERA_UPDATED));
         }
@@ -109,7 +109,7 @@ public class ArcBallCameraHandler implements Camera.Controller {
                 zoom(touchEvent.getZoom());
                 return true;
             case SPREAD:
-                pan(-touchEvent.getdX(), touchEvent.getdY());
+                pan(touchEvent.getdX(), touchEvent.getdY());
                 return true;
         }
         return false;
@@ -207,7 +207,7 @@ public class ArcBallCameraHandler implements Camera.Controller {
 
         // Calculate world-space zoom amount
         // We use a base sensitivity of 0.005f (half of the previous 0.01f for smoother feel)
-        final float amount = direction * distance * getSensitivity(0.005f);
+        final float amount = distance * (1f - (float) Math.exp(-4.0 * direction / Math.max(1, screen.getHeight())));
 
         // Scale-aware minimum distance to prevent flying through the model
         float minDistance = 0.01f;
@@ -215,7 +215,7 @@ public class ArcBallCameraHandler implements Camera.Controller {
             minDistance = Math.max(minDistance, model.getActiveScene().getDimensions().getLargest() * 0.01f);
         }
 
-        if (distance < minDistance && amount > 0) return;
+        if (amount > 0 && distance - amount < minDistance) return;
 
         final float nx = pos[0] + look[0] * amount;
         final float ny = pos[1] + look[1] * amount;
@@ -236,26 +236,9 @@ public class ArcBallCameraHandler implements Camera.Controller {
         if (camera == null) return;
         if (dX == 0 && dY == 0) return;
 
-        // If an object is selected, we usually disable free panning to keep focus on the object.
-        if (model.getActiveScene().getSelectedObject() != null) return;
-
-        final float[] pos = camera.getPos();
-        final float[] view = camera.getView();
-        final float[] up = camera.getUp();
-
-        final float[] look = Math3DUtils.normalize2(Math3DUtils.substract(view, pos));
-        final float[] right = Math3DUtils.normalize2(Math3DUtils.crossProduct(look, up));
-        final float[] cameraUp = Math3DUtils.crossProduct(right, look);
-
-        final float distance = Math3DUtils.length(Math3DUtils.substract(view, pos));
-        final float sensitivity = distance * getSensitivity(0.0015f);
-
-        final float tx = -right[0] * dX * sensitivity + cameraUp[0] * dY * sensitivity;
-        final float ty = -right[1] * dX * sensitivity + cameraUp[1] * dY * sensitivity;
-        final float tz = -right[2] * dX * sensitivity + cameraUp[2] * dY * sensitivity;
-
-        pos[0] += tx; pos[1] += ty; pos[2] += tz;
-        view[0] += tx; view[1] += ty; view[2] += tz;
+        // Keep the orbit pivot aligned with the translated view, not the old selection.
+        if (!CameraNavigation.pan(camera, screen, dX, dY)) return;
+        target = camera.getView().clone();
 
         camera.refresh();
 
@@ -269,22 +252,7 @@ public class ArcBallCameraHandler implements Camera.Controller {
         if (camera == null) return;
         if (angle == 0) return;
 
-        final float[] pos = camera.getPos();
-        final float[] view = camera.getView();
-        final float[] up = camera.getUp();
-
-        final float[] look = Math3DUtils.normalize2(Math3DUtils.substract(view, pos));
-        
-        final float[] rotMatrix = new float[16];
-        Math3DUtils.createRotationMatrixAroundVector(rotMatrix, 0, angle, look[0], look[1], look[2]);
-
-        final float[] newUp = new float[4];
-        Math3DUtils.multiplyMV(newUp, 0, rotMatrix, 0, new float[]{up[0], up[1], up[2], 1}, 0);
-
-        up[0] = newUp[0]; up[1] = newUp[1]; up[2] = newUp[2];
-        Math3DUtils.normalizeVector(up);
-
-        camera.refresh();
+        if (!CameraNavigation.roll(camera, angle)) return;
 
         if (eventManager != null) {
             eventManager.propagate(new CameraEvent(this, camera, CameraEvent.Code.CAMERA_UPDATED));
