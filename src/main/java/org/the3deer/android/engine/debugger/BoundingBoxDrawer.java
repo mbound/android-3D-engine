@@ -79,7 +79,7 @@ public class BoundingBoxDrawer implements Drawer {
         for (int i = 0; i < objects.size(); i++) {
             final Object3D objData = objects.get(i);
             try {
-                if (objData == scene.getSelectedObject() && objData.isRender()) {
+                if (objData == scene.getSelectedObject() && objData.isVisible() && objData.isRender()) {
 
                     final Object3D boundingBoxData = getBoundingBox(objData);
                     if (boundingBoxData == null) return;

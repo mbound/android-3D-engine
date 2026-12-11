@@ -284,7 +284,7 @@ public class ShadowsRenderer {
         List<Object3D> objects = scene.getObjects();
         for (int i = 0; i < objects.size(); i++) {
             Object3D objData = objects.get(i);
-            if (!objData.isVisible()) {
+            if (!objData.isVisible() || !objData.isRender()) {
                 continue;
             }
 
@@ -337,6 +337,7 @@ public class ShadowsRenderer {
 
         for (int i=0; i<scene.getObjects().size(); i++) {
             final Object3D data = scene.getObjects().get(i);
+            if (!data.isVisible() || !data.isRender()) continue;
             drawObject(shaderFactory, mProjectionMatrix, mViewMatrix, mLightProjectionMatrix, mActualLightPosition, data, tempResultMatrix);
         }
     }

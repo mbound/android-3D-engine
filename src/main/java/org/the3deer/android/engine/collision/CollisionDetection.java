@@ -58,7 +58,7 @@ public class CollisionDetection {
         for (Object3D obj : objects) {
 
             // check
-            if (obj.isDecorator()) {
+            if (obj.isDecorator() || !obj.isVisible() || !obj.isRender()) {
                 continue;
             }
 
@@ -116,7 +116,7 @@ public class CollisionDetection {
         for (Object3D obj : objects) {
 
             // check
-            if (obj.isDecorator()) {
+            if (obj.isDecorator() || !obj.isVisible() || !obj.isRender()) {
                 continue;
             }
 

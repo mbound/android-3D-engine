@@ -117,6 +117,9 @@ public class Object3D {
      */
     private boolean isVisible = true;
 
+    // Independent user-controlled filter; read by the GL thread, set by the UI thread.
+    private volatile boolean componentVisible = true;
+
     /**
      * Whether the object is to be rendered (not children)
      */
@@ -625,10 +628,19 @@ public class Object3D {
     }
 
     public boolean isVisible() {
+        if (!componentVisible) return false;
         if (isParentBound && parent != null) {
             return parent.isVisible();
         }
         return isVisible;
+    }
+
+    public boolean isComponentVisible() {
+        return componentVisible;
+    }
+
+    public void setComponentVisible(boolean visible) {
+        this.componentVisible = visible;
     }
 
     public Object3D setVisible(boolean isVisible) {
